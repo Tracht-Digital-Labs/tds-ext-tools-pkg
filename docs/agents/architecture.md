@@ -23,6 +23,9 @@
 | `GET /tools/studio/access` | public (session optional) | Designsystem-Studio: enabled, entitled, format policy, price, limits |
 | `GET`/`POST /tools/studio/projects`, `GET`/`PUT`/`DELETE /tools/studio/projects/{id}` | session + studio entitlement | Saved studio projects (owner-scoped) |
 | `POST /tools/studio/analyze` | public, rate-limited | SSRF-safe fetch of ONE HTTPS page + its stylesheets |
+| `GET`/`DELETE /tools/cards/mine` | session | Read or delete the user's own card, also after the subscription ended |
+| `PUT /tools/cards/mine`, `GET /tools/cards/slug` | session + card entitlement | Save the user's own digital business card (one per account), check a slug |
+| `GET /tools/card` | public, `no-store` | A published card, only while its owner is entitled |
 
 - One permission, **`tools:manage`**, not a read/write pair. Each admin route calls
   `requireManage()` against the core `UserContext` (admins bypass).
@@ -109,12 +112,30 @@ DB first, env fallback. Secrets are AES-GCM at rest. Admins edit them through th
   `X-Forwarded-For` behind the gateway). The style analysis itself runs in the browser.
 - Never list `/tools/studio/*` as site-key routes: visitors call them.
 
+## Digitale Visitenkarte (tool `digital-businesscard`)
+
+- **Premium for saving only:** saving, publishing and the slug check sit behind
+  `requireCardPremium()` (login, catalog switch, `PremiumAccess`). Reading and deleting need only
+  the login (`requireCardOwner()`), so an owner whose subscription ended can still remove their
+  contact data and free the slug. One card per account (unique `app_user_id`).
+- **A slug is never shared or overwritten:** plain INSERT/UPDATE against a unique index, a
+  clash is `409 slug_taken`. `CardPagePayload::slugError()` holds the rule and the reserved
+  words, including every slug starting with `tracht` or `tds`.
+- **`CardPagePayload` is the security boundary.** The card is public under the domain the
+  session cookie lives on: known fields only, plain text with caps, `https:` addresses with a
+  real host, profiles from a fixed list, colours from the palette. Never loosen it to accept
+  HTML, CSS or another URL scheme.
+- **The public read re-checks the owner on every request** (`owner_is_admin`, written on
+  each save, or `PremiumAccess`), so an ended subscription takes the card offline at once.
+  It answers `no-store` and is deliberately not a site-key route: the card is public, the
+  answer names no account, and the site key paired before it existed does not carry it.
+
 ## Data model
 
 Tables `tools_config` (incl. `blog_slug`), `tools_entitlement`, `tools_guide`, `tools_studio_project`,
-`tools_tier`, `tools_subscription`.
+`tools_tier`, `tools_subscription`, `tools_card_page`.
 Migrations `ToolsCreateConfig`, `ToolsCreateEntitlement`, `ToolsCreateGuide`,
-`ToolsRemoveGithubRuntime`, `ToolsCreateStudioProject`, `ToolsCreatePremiumTiers` (20261024120001). Unsigned ids (MySQL 8).
+`ToolsRemoveGithubRuntime`, `ToolsCreateStudioProject`, `ToolsCreatePremiumTiers` (20261024120001), `ToolsCreateCardPage` (20261226120001). Unsigned ids (MySQL 8).
 
 ## Admin islands
 

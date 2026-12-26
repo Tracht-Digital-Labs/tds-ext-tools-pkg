@@ -560,4 +560,83 @@ return [
             ['status' => 504, 'description' => 'Zeitüberschreitung (`code: timeout`).'],
         ],
     ],
+    [
+        'method' => 'GET',
+        'pattern' => '/tools/cards/mine',
+        'tag' => 'Digitale Visitenkarte',
+        'summary' => 'Die eigene digitale Visitenkarte laden',
+        'description' => 'Nur Anmeldung nötig, auch nach Abo-Ende: der Besitzer sieht und löscht seine Daten jederzeit. Eine Karte pro Konto.',
+        'auth' => 'session',
+        'responses' => [
+            ['status' => 200, 'description' => '`{card: {slug, published, data, updated_at} | null}`'],
+            ['status' => 401, 'description' => 'Nicht angemeldet (`code: login_required`).'],
+        ],
+    ],
+    [
+        'method' => 'PUT',
+        'pattern' => '/tools/cards/mine',
+        'tag' => 'Digitale Visitenkarte',
+        'summary' => 'Die eigene digitale Visitenkarte anlegen oder ändern',
+        'description' => 'Der Server übernimmt nur bekannte Felder als reinen Text mit Längengrenzen; '
+            . 'Adressen nur als https mit echtem Host, Profile nur aus einer festen Liste, Farben nur '
+            . 'aus der Palette. Eine vergebene Adresse wird nie überschrieben.',
+        'auth' => 'session',
+        'params' => [
+            ['in' => 'body', 'name' => 'slug', 'type' => 'string', 'required' => true, 'description' => 'Adresse der Karte: 3–40 Zeichen a–z, 0–9, Bindestrich; reservierte Wörter und „tracht…“/„tds…“ gesperrt.'],
+            ['in' => 'body', 'name' => 'published', 'type' => 'boolean', 'required' => false, 'description' => 'Öffentlich sichtbar (Standard: nein).'],
+            ['in' => 'body', 'name' => 'data', 'type' => 'object', 'required' => true, 'description' => 'Die Karte: name, role, company, bio, place, theme, phone, mobile, whatsapp, email, website, pages, profiles, imprint.'],
+        ],
+        'responses' => [
+            ['status' => 200, 'description' => '`{card}` wie gespeichert.'],
+            ['status' => 401, 'description' => 'Nicht angemeldet.'],
+            ['status' => 403, 'description' => '`code: premium_required` oder `disabled`.'],
+            ['status' => 409, 'description' => 'Adresse vergeben (`code: slug_taken`).'],
+            ['status' => 422, 'description' => 'Ungültige Karte (`code: invalid_card`).'],
+        ],
+    ],
+    [
+        'method' => 'DELETE',
+        'pattern' => '/tools/cards/mine',
+        'tag' => 'Digitale Visitenkarte',
+        'summary' => 'Die eigene digitale Visitenkarte löschen',
+        'description' => 'Nur Anmeldung nötig, auch nach Abo-Ende; gibt die Adresse frei.',
+        'auth' => 'session',
+        'responses' => [
+            ['status' => 200, 'description' => '`{ok: true, deleted: bool}`'],
+            ['status' => 401, 'description' => 'Nicht angemeldet.'],
+        ],
+    ],
+    [
+        'method' => 'GET',
+        'pattern' => '/tools/cards/slug',
+        'tag' => 'Digitale Visitenkarte',
+        'summary' => 'Prüfen, ob eine Karten-Adresse frei ist',
+        'description' => 'Die eigene Adresse gilt als frei.',
+        'auth' => 'session',
+        'params' => [
+            ['in' => 'query', 'name' => 'slug', 'type' => 'string', 'required' => true, 'description' => 'Gewünschte Adresse.'],
+        ],
+        'responses' => [
+            ['status' => 200, 'description' => '`{available: true}` oder `{available: false, code: invalid_slug|slug_taken, reason}`'],
+            ['status' => 401, 'description' => 'Nicht angemeldet.'],
+            ['status' => 403, 'description' => '`code: premium_required` oder `disabled`.'],
+        ],
+    ],
+    [
+        'method' => 'GET',
+        'pattern' => '/tools/card',
+        'tag' => 'Öffentlich',
+        'summary' => 'Eine veröffentlichte digitale Visitenkarte',
+        'description' => 'Liefert eine Karte nur, wenn sie veröffentlicht ist, das Werkzeug aktiv ist und ihr '
+            . 'Besitzer die Freischaltung noch hat (oder Admin war). Ohne Konto-Angaben, mit '
+            . '`Cache-Control: no-store`. Bewusst keine Site-Key-Route: die Karte ist ohnehin öffentlich.',
+        'auth' => 'public',
+        'params' => [
+            ['in' => 'query', 'name' => 'slug', 'type' => 'string', 'required' => true, 'description' => 'Adresse der Karte.'],
+        ],
+        'responses' => [
+            ['status' => 200, 'description' => '`{card: {slug, data, updated_at}}`'],
+            ['status' => 404, 'description' => 'Nicht vorhanden, nicht veröffentlicht oder Abo des Besitzers beendet.'],
+        ],
+    ],
 ];
