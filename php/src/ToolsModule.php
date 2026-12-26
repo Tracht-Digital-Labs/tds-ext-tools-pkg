@@ -8,6 +8,8 @@ use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\App;
+use Tds\Ext\Tools\Domain\CardPagePayload;
+use Tds\Ext\Tools\Domain\CardPageRepository;
 use Tds\Ext\Tools\Domain\EntitlementRepository;
 use Tds\Ext\Tools\Domain\StudioProjectRepository;
 use Tds\Ext\Tools\Domain\SubscriptionRepository;
@@ -200,6 +202,7 @@ final class ToolsModule extends AbstractModule implements ApiDocSource, SiteKeyP
             $c->set(ToolGuideRepository::class, static fn ($c) => new ToolGuideRepository($c->get(PDO::class)));
             $c->set(EntitlementRepository::class, static fn ($c) => new EntitlementRepository($c->get(PDO::class)));
             $c->set(StudioProjectRepository::class, static fn ($c) => new StudioProjectRepository($c->get(PDO::class)));
+            $c->set(CardPageRepository::class, static fn ($c) => new CardPageRepository($c->get(PDO::class)));
             $c->set(TierRepository::class, static fn ($c) => new TierRepository($c->get(PDO::class)));
             $c->set(SubscriptionRepository::class, static fn ($c) => new SubscriptionRepository($c->get(PDO::class)));
             $c->set(PremiumAccess::class, static fn ($c) => new PremiumAccess(
@@ -752,6 +755,84 @@ final class ToolsModule extends AbstractModule implements ApiDocSource, SiteKeyP
         });
 
         // --- Premium: Stripe webhook (unauthenticated; signature-verified) ----
+        // --- Digitale Visitenkarte -------------------------------------------
+        //
+        // One card per account, saved and published only with the card tool's
+        // premium; shown publicly at tools.tracht-digital.de/karte/<slug>.
+        $app->get('/tools/cards/mine', function (Request $req, Response $res) use ($c): Response {
+            if (($deny = self::requireCardPremium($c, $res)) !== null) {
+                return $deny;
+            }
+            $uid = (int) $c->get(UserContext::class)->userId();
+            return self::json($res, ['card' => $c->get(CardPageRepository::class)->findFor($uid)]);
+        });
+
+        $app->put('/tools/cards/mine', function (Request $req, Response $res) use ($c): Response {
+            if (($deny = self::requireCardPremium($c, $res)) !== null) {
+                return $deny;
+            }
+            $user = $c->get(UserContext::class);
+            $uid = (int) $user->userId();
+            $input = CardPagePayload::parse((array) $req->getParsedBody());
+            if (is_string($input)) {
+                return self::json($res, ['error' => $input, 'code' => 'invalid_card'], 422);
+            }
+            $repo = $c->get(CardPageRepository::class);
+            if (!$repo->save($uid, $input['slug'], $input['published'], $input['json'], $user->isAdmin())) {
+                return self::json($res, ['error' => 'Diese Adresse ist schon vergeben.', 'code' => 'slug_taken'], 409);
+            }
+            return self::json($res, ['card' => $repo->findFor($uid)]);
+        });
+
+        $app->delete('/tools/cards/mine', function (Request $req, Response $res) use ($c): Response {
+            if (($deny = self::requireCardPremium($c, $res)) !== null) {
+                return $deny;
+            }
+            $uid = (int) $c->get(UserContext::class)->userId();
+            return self::json($res, ['ok' => true, 'deleted' => $c->get(CardPageRepository::class)->delete($uid)]);
+        });
+
+        $app->get('/tools/cards/slug', function (Request $req, Response $res) use ($c): Response {
+            if (($deny = self::requireCardPremium($c, $res)) !== null) {
+                return $deny;
+            }
+            $slug = strtolower(trim((string) ($req->getQueryParams()['slug'] ?? '')));
+            if (($error = CardPagePayload::slugError($slug)) !== null) {
+                return self::json($res, ['available' => false, 'reason' => $error]);
+            }
+            $uid = (int) $c->get(UserContext::class)->userId();
+            $taken = $c->get(CardPageRepository::class)->slugTaken($slug, $uid);
+            return self::json($res, $taken
+                ? ['available' => false, 'reason' => 'Diese Adresse ist schon vergeben.']
+                : ['available' => true]);
+        });
+
+        // Public, and deliberately not a site-key route: a published card is
+        // public anyway, the answer names no account, and the site key paired
+        // before this route existed does not carry it. Never cached here or on
+        // the site, so an edit, a deletion or an ended subscription shows at once.
+        $app->get('/tools/card', function (Request $req, Response $res) use ($c): Response {
+            $slug = strtolower(trim((string) ($req->getQueryParams()['slug'] ?? '')));
+            $card = null;
+            if (CardPagePayload::slugError($slug) === null && self::toolEnabled($c, CardPagePayload::TOOL_ID)) {
+                try {
+                    $card = $c->get(CardPageRepository::class)->findPublished($slug);
+                    if ($card !== null && !$card['owner_is_admin']
+                        && !$c->get(PremiumAccess::class)->isEntitled($card['app_user_id'], CardPagePayload::TOOL_ID)) {
+                        $card = null;
+                    }
+                } catch (Throwable $e) {
+                    error_log('[tools] card read failed: ' . $e->getMessage());
+                    $card = null;
+                }
+            }
+            $res = $res->withHeader('Cache-Control', 'no-store');
+            if ($card === null) {
+                return self::json($res, ['error' => 'Karte nicht gefunden.'], 404);
+            }
+            return self::json($res, ['card' => ['slug' => $card['slug'], 'data' => $card['data'], 'updated_at' => $card['updated_at']]]);
+        });
+
         $app->post('/tools/stripe-webhook', function (Request $req, Response $res) use ($c): Response {
             $secret = self::store($c)?->getSecret(self::NS, 'stripe_webhook_secret');
             if ($secret === null || $secret === '') {
@@ -888,15 +969,36 @@ final class ToolsModule extends AbstractModule implements ApiDocSource, SiteKeyP
         return self::json($res, ['url' => $session['url']], 201);
     }
 
-    /** The catalog switch. No row yet (registry not synced) counts as on. */
     private static function studioEnabled(ContainerInterface $c): bool
     {
+        return self::toolEnabled($c, StudioPolicy::TOOL_ID);
+    }
+
+    /** A tool's catalog switch. No row yet (registry not synced) counts as on. */
+    private static function toolEnabled(ContainerInterface $c, string $toolId): bool
+    {
         try {
-            $row = $c->get(ToolConfigRepository::class)->find(StudioPolicy::TOOL_ID);
+            $row = $c->get(ToolConfigRepository::class)->find($toolId);
         } catch (Throwable) {
             return true;
         }
         return $row === null || (bool) $row['enabled'];
+    }
+
+    /** 401 without a session, 403 without the card tool's premium or with the tool switched off. */
+    private static function requireCardPremium(ContainerInterface $c, Response $res): ?Response
+    {
+        $user = $c->get(UserContext::class);
+        if (!$user->isAuthenticated() || $user->userId() === null) {
+            return self::json($res, ['error' => 'Bitte anmelden.', 'code' => 'login_required'], 401);
+        }
+        if (!self::toolEnabled($c, CardPagePayload::TOOL_ID)) {
+            return self::json($res, ['error' => 'Die digitale Visitenkarte ist deaktiviert.', 'code' => 'disabled'], 403);
+        }
+        if (!$c->get(PremiumAccess::class)->isEntitled((int) $user->userId(), CardPagePayload::TOOL_ID, $user->isAdmin())) {
+            return self::json($res, ['error' => 'Eigene Visitenkarten sind Premium-Nutzern vorbehalten.', 'code' => 'premium_required'], 403);
+        }
+        return null;
     }
 
     /** Price of the studio's Premium: the catalog price if the admin made the whole tool premium, else its own setting. */
