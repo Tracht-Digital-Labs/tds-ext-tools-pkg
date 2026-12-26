@@ -119,10 +119,18 @@ final class CardRoutesTest extends TestCase
             $card['data']['website'] = $url;
             self::assertSame(422, $this->call($user, 'PUT', '/tools/cards/mine', $card)[0], $url);
         }
-        foreach (['admin', 'tracht-digital', 'tds-shop', 'a', 'Gross', 'zwei--striche'] as $slug) {
+        foreach (['admin', 'tracht-digital', 'tds-shop', 'a', 'mit_unterstrich', 'zwei--striche'] as $slug) {
             self::assertSame(422, $this->call($user, 'PUT', '/tools/cards/mine', $this->card($slug))[0], $slug);
         }
         self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM tools_card_page')->fetchColumn());
+    }
+
+    public function testAnAddressIsStoredInLowerCase(): void
+    {
+        $this->entitle();
+        [$status, $body] = $this->call(new FakeUser(auth: true), 'PUT', '/tools/cards/mine', $this->card('Baeckerei-Meyer'));
+        self::assertSame(200, $status);
+        self::assertSame('baeckerei-meyer', $body['card']['slug']);
     }
 
     public function testThePublicReadFollowsPublishingAndTheOwnersPremium(): void
