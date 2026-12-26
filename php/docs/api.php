@@ -565,12 +565,11 @@ return [
         'pattern' => '/tools/cards/mine',
         'tag' => 'Digitale Visitenkarte',
         'summary' => 'Die eigene digitale Visitenkarte laden',
-        'description' => 'Nur mit Premium (Freischaltung `digital-businesscard`) oder als Admin. Eine Karte pro Konto.',
+        'description' => 'Nur Anmeldung nötig, auch nach Abo-Ende: der Besitzer sieht und löscht seine Daten jederzeit. Eine Karte pro Konto.',
         'auth' => 'session',
         'responses' => [
             ['status' => 200, 'description' => '`{card: {slug, published, data, updated_at} | null}`'],
             ['status' => 401, 'description' => 'Nicht angemeldet (`code: login_required`).'],
-            ['status' => 403, 'description' => '`code: premium_required` oder `disabled`.'],
         ],
     ],
     [
@@ -600,11 +599,11 @@ return [
         'pattern' => '/tools/cards/mine',
         'tag' => 'Digitale Visitenkarte',
         'summary' => 'Die eigene digitale Visitenkarte löschen',
+        'description' => 'Nur Anmeldung nötig, auch nach Abo-Ende; gibt die Adresse frei.',
         'auth' => 'session',
         'responses' => [
             ['status' => 200, 'description' => '`{ok: true, deleted: bool}`'],
             ['status' => 401, 'description' => 'Nicht angemeldet.'],
-            ['status' => 403, 'description' => '`code: premium_required` oder `disabled`.'],
         ],
     ],
     [
@@ -618,7 +617,7 @@ return [
             ['in' => 'query', 'name' => 'slug', 'type' => 'string', 'required' => true, 'description' => 'Gewünschte Adresse.'],
         ],
         'responses' => [
-            ['status' => 200, 'description' => '`{available: true}` oder `{available: false, reason}`'],
+            ['status' => 200, 'description' => '`{available: true}` oder `{available: false, code: invalid_slug|slug_taken, reason}`'],
             ['status' => 401, 'description' => 'Nicht angemeldet.'],
             ['status' => 403, 'description' => '`code: premium_required` oder `disabled`.'],
         ],

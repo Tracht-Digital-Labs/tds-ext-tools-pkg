@@ -23,7 +23,8 @@
 | `GET /tools/studio/access` | public (session optional) | Designsystem-Studio: enabled, entitled, format policy, price, limits |
 | `GET`/`POST /tools/studio/projects`, `GET`/`PUT`/`DELETE /tools/studio/projects/{id}` | session + studio entitlement | Saved studio projects (owner-scoped) |
 | `POST /tools/studio/analyze` | public, rate-limited | SSRF-safe fetch of ONE HTTPS page + its stylesheets |
-| `GET`/`PUT`/`DELETE /tools/cards/mine`, `GET /tools/cards/slug` | session + card entitlement | The user's own digital business card (one per account) |
+| `GET`/`DELETE /tools/cards/mine` | session | Read or delete the user's own card, also after the subscription ended |
+| `PUT /tools/cards/mine`, `GET /tools/cards/slug` | session + card entitlement | Save the user's own digital business card (one per account), check a slug |
 | `GET /tools/card` | public, `no-store` | A published card, only while its owner is entitled |
 
 - One permission, **`tools:manage`**, not a read/write pair. Each admin route calls
@@ -113,8 +114,10 @@ DB first, env fallback. Secrets are AES-GCM at rest. Admins edit them through th
 
 ## Digitale Visitenkarte (tool `digital-businesscard`)
 
-- **Premium only:** saving, publishing and the slug check sit behind `requireCardPremium()`
-  (login, catalog switch, `PremiumAccess`). One card per account (unique `app_user_id`).
+- **Premium for saving only:** saving, publishing and the slug check sit behind
+  `requireCardPremium()` (login, catalog switch, `PremiumAccess`). Reading and deleting need only
+  the login (`requireCardOwner()`), so an owner whose subscription ended can still remove their
+  contact data and free the slug. One card per account (unique `app_user_id`).
 - **A slug is never shared or overwritten:** plain INSERT/UPDATE against a unique index, a
   clash is `409 slug_taken`. `CardPagePayload::slugError()` holds the rule and the reserved
   words, including every slug starting with `tracht` or `tds`.

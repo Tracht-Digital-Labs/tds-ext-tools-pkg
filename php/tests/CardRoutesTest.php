@@ -106,7 +106,9 @@ final class CardRoutesTest extends TestCase
         [$status, $body] = $this->call(new FakeUser(auth: true), 'PUT', '/tools/cards/mine', $this->card());
         self::assertSame(409, $status);
         self::assertSame('slug_taken', $body['code']);
-        self::assertFalse($this->call(new FakeUser(auth: true), 'GET', '/tools/cards/slug?slug=baeckerei-meyer')[1]['available']);
+        [, $check] = $this->call(new FakeUser(auth: true), 'GET', '/tools/cards/slug?slug=baeckerei-meyer');
+        self::assertFalse($check['available']);
+        self::assertSame('slug_taken', $check['code']);
         self::assertStringContainsString('Fremd', (string) $this->pdo->query("SELECT data FROM tools_card_page WHERE app_user_id = 2")->fetchColumn());
     }
 
@@ -150,6 +152,21 @@ final class CardRoutesTest extends TestCase
         // The subscription ends: the card goes offline without anyone touching it.
         $this->pdo->exec('DELETE FROM tools_entitlement');
         self::assertSame(404, $this->call(new FakeUser(), 'GET', '/tools/card?slug=baeckerei-meyer')[0]);
+    }
+
+    public function testAnOwnerReadsAndDeletesTheCardAfterTheSubscriptionEnded(): void
+    {
+        $this->entitle();
+        $user = new FakeUser(auth: true);
+        $this->call($user, 'PUT', '/tools/cards/mine', $this->card());
+        $this->pdo->exec('DELETE FROM tools_entitlement');
+
+        self::assertSame(403, $this->call($user, 'PUT', '/tools/cards/mine', $this->card())[0]);
+        self::assertSame('Anna Meyer', $this->call($user, 'GET', '/tools/cards/mine')[1]['card']['data']['name']);
+        [$status, $body] = $this->call($user, 'DELETE', '/tools/cards/mine');
+        self::assertSame(200, $status);
+        self::assertTrue($body['deleted']);
+        self::assertSame(401, $this->call(new FakeUser(), 'DELETE', '/tools/cards/mine')[0]);
     }
 
     public function testAnAdminsCardStaysOnlineWithoutASubscription(): void

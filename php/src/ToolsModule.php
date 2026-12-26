@@ -759,8 +759,10 @@ final class ToolsModule extends AbstractModule implements ApiDocSource, SiteKeyP
         //
         // One card per account, saved and published only with the card tool's
         // premium; shown publicly at tools.tracht-digital.de/karte/<slug>.
+        // Reading and deleting need only the login: after a subscription ends
+        // the owner still sees and removes their contact data and frees the slug.
         $app->get('/tools/cards/mine', function (Request $req, Response $res) use ($c): Response {
-            if (($deny = self::requireCardPremium($c, $res)) !== null) {
+            if (($deny = self::requireCardOwner($c, $res)) !== null) {
                 return $deny;
             }
             $uid = (int) $c->get(UserContext::class)->userId();
@@ -785,7 +787,7 @@ final class ToolsModule extends AbstractModule implements ApiDocSource, SiteKeyP
         });
 
         $app->delete('/tools/cards/mine', function (Request $req, Response $res) use ($c): Response {
-            if (($deny = self::requireCardPremium($c, $res)) !== null) {
+            if (($deny = self::requireCardOwner($c, $res)) !== null) {
                 return $deny;
             }
             $uid = (int) $c->get(UserContext::class)->userId();
@@ -798,12 +800,12 @@ final class ToolsModule extends AbstractModule implements ApiDocSource, SiteKeyP
             }
             $slug = strtolower(trim((string) ($req->getQueryParams()['slug'] ?? '')));
             if (($error = CardPagePayload::slugError($slug)) !== null) {
-                return self::json($res, ['available' => false, 'reason' => $error]);
+                return self::json($res, ['available' => false, 'code' => 'invalid_slug', 'reason' => $error]);
             }
             $uid = (int) $c->get(UserContext::class)->userId();
             $taken = $c->get(CardPageRepository::class)->slugTaken($slug, $uid);
             return self::json($res, $taken
-                ? ['available' => false, 'reason' => 'Diese Adresse ist schon vergeben.']
+                ? ['available' => false, 'code' => 'slug_taken', 'reason' => 'Diese Adresse ist schon vergeben.']
                 : ['available' => true]);
         });
 
@@ -985,13 +987,23 @@ final class ToolsModule extends AbstractModule implements ApiDocSource, SiteKeyP
         return $row === null || (bool) $row['enabled'];
     }
 
-    /** 401 without a session, 403 without the card tool's premium or with the tool switched off. */
-    private static function requireCardPremium(ContainerInterface $c, Response $res): ?Response
+    /** 401 without a session. Enough to read or delete one's own card. */
+    private static function requireCardOwner(ContainerInterface $c, Response $res): ?Response
     {
         $user = $c->get(UserContext::class);
         if (!$user->isAuthenticated() || $user->userId() === null) {
             return self::json($res, ['error' => 'Bitte anmelden.', 'code' => 'login_required'], 401);
         }
+        return null;
+    }
+
+    /** As requireCardOwner, plus 403 without the card tool's premium or with the tool switched off. */
+    private static function requireCardPremium(ContainerInterface $c, Response $res): ?Response
+    {
+        if (($deny = self::requireCardOwner($c, $res)) !== null) {
+            return $deny;
+        }
+        $user = $c->get(UserContext::class);
         if (!self::toolEnabled($c, CardPagePayload::TOOL_ID)) {
             return self::json($res, ['error' => 'Die digitale Visitenkarte ist deaktiviert.', 'code' => 'disabled'], 403);
         }
