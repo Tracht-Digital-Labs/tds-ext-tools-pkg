@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { resetCache } from "@tracht-digital-labs/tds-shared/data";
 import ToolsManage from "./ToolsManage";
 import { TOAST_EVENT } from "@tracht-digital-labs/tds-shared/toast";
 
@@ -81,6 +82,7 @@ function unreachable(match: RegExp, method?: string) {
 
 const TOOL = {
   tool_id: "qr-code",
+  slug: "qr-code-generator",
   name: "QR-Code-Generator",
   category: "Web",
   enabled: true,
@@ -107,6 +109,7 @@ const collectToast = (e: Event) => {
 };
 
 beforeEach(() => {
+  resetCache();
   toasts = [];
   window.addEventListener(TOAST_EVENT, collectToast);
   calls = [];
@@ -243,6 +246,17 @@ describe("loading", () => {
     render(<ToolsManage />);
     expect(await screen.findByText("Tools konnten nicht geladen werden, die API ist nicht erreichbar.")).toBeTruthy();
     expect(screen.queryByLabelText("Wird geladen")).toBeNull();
+  });
+});
+
+describe("visitor numbers", () => {
+  it("links to the page by its slug, not by the tool id", async () => {
+    respond(/^\/admin\/tools$/, { tools: [TOOL, { ...PREMIUM, slug: null }] });
+    respond(/^\/analytics\/pages\?host=/, { pages: [{ path: "/tools/qr-code-generator", pageviews: 7, avgTimeMs: null }], total: 1 });
+    render(<ToolsManage />);
+    expect(await screen.findByText("DE: 7 Aufrufe in 30 Tagen")).toBeTruthy();
+    // A tool whose address the site has not reported yet has no line.
+    expect(screen.getAllByRole("link", { name: /^Statistik zu/ })).toHaveLength(2);
   });
 });
 
