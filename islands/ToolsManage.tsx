@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { Alert, Spinner, toast } from "@tracht-digital-labs/tds-shared/components";
 import { apiFetch, sendJson } from "@tracht-digital-labs/tds-shared/api";
+import { PageStats, usePageStats, type StatsPage } from "@tracht-digital-labs/tds-shared/admin";
 
 interface Tool {
   tool_id: string;
+  /** Last part of the public address; null until the site has reported it. */
+  slug: string | null;
   name: string;
   category: string;
   enabled: boolean;
@@ -14,12 +17,24 @@ interface Tool {
   sort_order: number;
 }
 
+/** Where the tools run; the statistics know their pages by this address. */
+const TOOLS_ORIGIN = "https://tools.tracht-digital.de";
+
 interface Article {
   slug: string;
   title: string;
   /** Published in German / in English (same slug in both languages). */
   de: boolean;
   en: boolean;
+}
+
+/** Both languages share the slug. */
+function publicPages(tool: Tool): StatsPage[] {
+  if (!tool.enabled || !tool.slug) return [];
+  return [
+    { path: `/tools/${tool.slug}`, label: "DE" },
+    { path: `/en/tools/${tool.slug}`, label: "EN" },
+  ];
 }
 
 /** "DE + EN", "nur DE" or "nur EN": which tool pages will show the article. */
@@ -49,6 +64,7 @@ export default function ToolsManage() {
   const [tools, setTools] = useState<Tool[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const stats = usePageStats(tools ? TOOLS_ORIGIN : null);
   const [articles, setArticles] = useState<Article[] | null>(null);
 
   // After the catalog, so the table never waits for the blog. Fails soft to
@@ -173,6 +189,7 @@ export default function ToolsManage() {
                   <td>
                     <div className="font-medium">{t.name}</div>
                     <div className="text-xs opacity-60">{t.tool_id} · {t.category}</div>
+                    <PageStats stats={stats} pages={publicPages(t)} name={t.name} />
                   </td>
                   <td className="text-center">
                     {/* Every control names its tool: a table of eighteen

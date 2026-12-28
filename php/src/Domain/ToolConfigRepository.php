@@ -25,14 +25,14 @@ final class ToolConfigRepository
      * Upsert the known tools from a registry sync. Preserves admin overrides on
      * an existing row; seeds defaults on a new one.
      *
-     * @param array<int,array{id:string,name:string,category:string,requires_login_default?:bool,premium_default?:bool,price_cents_default?:int}> $tools
+     * @param array<int,array{id:string,slug?:string,name:string,category:string,requires_login_default?:bool,premium_default?:bool,price_cents_default?:int}> $tools
      */
     public function upsertRegistry(array $tools): int
     {
         $sql = 'INSERT INTO tools_config
-                    (tool_id, name, category, enabled, requires_login, is_premium, price_cents, sort_order)
-                VALUES (:tid, :name, :cat, 1, :rl, :prem, :price, :sort)
-                ON DUPLICATE KEY UPDATE name = VALUES(name), category = VALUES(category)';
+                    (tool_id, slug, name, category, enabled, requires_login, is_premium, price_cents, sort_order)
+                VALUES (:tid, :slug, :name, :cat, 1, :rl, :prem, :price, :sort)
+                ON DUPLICATE KEY UPDATE slug = VALUES(slug), name = VALUES(name), category = VALUES(category)';
         $stmt = $this->pdo->prepare($sql);
         $n = 0;
         foreach ($tools as $i => $t) {
@@ -42,6 +42,7 @@ final class ToolConfigRepository
             }
             $stmt->execute([
                 ':tid' => $id,
+                ':slug' => self::slugOrNull($t['slug'] ?? null),
                 ':name' => mb_substr((string) ($t['name'] ?? $id), 0, 200),
                 ':cat' => mb_substr((string) ($t['category'] ?? 'other'), 0, 40),
                 ':rl' => !empty($t['requires_login_default']) ? 1 : 0,
@@ -58,7 +59,7 @@ final class ToolConfigRepository
     public function all(): array
     {
         $stmt = $this->pdo->query(
-            'SELECT tool_id, name, category, enabled, requires_login, is_premium, price_cents, blog_slug, sort_order
+            'SELECT tool_id, slug, name, category, enabled, requires_login, is_premium, price_cents, blog_slug, sort_order
              FROM tools_config ORDER BY sort_order ASC, name ASC',
         );
         return array_map([self::class, 'shape'], $stmt->fetchAll());
@@ -93,7 +94,7 @@ final class ToolConfigRepository
     public function find(string $toolId): ?array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT tool_id, name, category, enabled, requires_login, is_premium, price_cents, blog_slug, sort_order
+            'SELECT tool_id, slug, name, category, enabled, requires_login, is_premium, price_cents, blog_slug, sort_order
              FROM tools_config WHERE tool_id = :tid',
         );
         $stmt->execute([':tid' => $toolId]);
@@ -154,6 +155,7 @@ final class ToolConfigRepository
     {
         return [
             'tool_id' => (string) $r['tool_id'],
+            'slug' => self::slugOrNull($r['slug'] ?? null),
             'name' => (string) $r['name'],
             'category' => (string) $r['category'],
             'enabled' => (bool) $r['enabled'],
@@ -165,7 +167,7 @@ final class ToolConfigRepository
         ];
     }
 
-    /** A blog slug (the blog CMS's own `[a-z0-9-]+`), or null. */
+    /** The slug of an article or a tool page (`[a-z0-9-]+`), or null. */
     private static function slugOrNull(mixed $v): ?string
     {
         $s = strtolower(trim((string) ($v ?? '')));
